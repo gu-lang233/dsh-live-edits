@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Live edits",
+    "description": "Shows the files the model is writing right now, token by token, in a dock above the composer.",
+    "detail": "docs/DETAIL.md"
+  }
+}

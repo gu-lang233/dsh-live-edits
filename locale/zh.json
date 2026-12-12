@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "实时写入",
+    "description": "在输入框上方实时显示 AI 正在写入的文件：write / edit / apply_patch 的逐 token 预览。",
+    "detail": "docs/DETAIL.md"
+  }
+}
