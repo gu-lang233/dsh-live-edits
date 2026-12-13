@@ -49,6 +49,8 @@ DSH host ──session event stream──▶ client SessionBinding.eventSource
 - 尺寸独立于 `settings` 之外用 `liveHeight` 暂存：拖动过程只 `setState`，松手才写入 `settings.height` 与 `localStorage`，避免拖动中频繁写存储。
 - 拖拽条是根节点顶部 6px 的绝对定位条，`pointerdown` 时挂 `window` 的 `pointermove`/`pointerup`，`pointerup` 时解绑；`clientY` 反向计算（向上拖变大）。
 - 设置浮层 `position:absolute; top:30px; zIndex:3`，覆盖代码区而不参与布局；面板收起时点齿轮会先展开再开设置，否则浮层会被 `overflow:hidden` 裁掉。
+- 头部、页签行、页脚一律 `flex:none`，只有代码区 `flex:1`，所以拖到最矮也不会把行挤成重叠。
+- 页签按 `pathKey()` 去重：`F:\a\b.py`、`f:/a/b.py` 两种写法算同一个文件（同一个文件被 `edit` 多次只留最新一条），否则会看到一排同名 chip。
 
 ## 不做什么
 

@@ -337,6 +337,14 @@ window.__ModuleLoader__.load({
       return parts.length === 0 ? path : parts[parts.length - 1]
     }
 
+    /**
+     * One file can arrive spelled `F:\a\b.py`, `f:/a/b.py` or with a doubled
+     * separator across separate tool calls. Collapse those into one tab.
+     */
+    function pathKey(path) {
+      return String(path).replace(/\\/g, '/').replace(/\/{2,}/g, '/').toLowerCase()
+    }
+
     // ─── palette ─────────────────────────────────────────────────────────
     const STATUS_COLOR = {
       idle: 'var(--dsw-alias-label-tertiary, #8a8f98)',
@@ -381,6 +389,7 @@ window.__ModuleLoader__.load({
     }
 
     const HEAD_STYLE = {
+      flex: 'none',
       display: 'flex',
       alignItems: 'center',
       gap: '8px',
@@ -460,14 +469,18 @@ window.__ModuleLoader__.load({
     }
 
     const TABS_STYLE = {
+      flex: 'none',
       display: 'flex',
       alignItems: 'center',
       gap: '4px',
       padding: '0 10px 4px',
       overflow: 'hidden',
+      whiteSpace: 'nowrap',
+      minHeight: '20px',
     }
 
     const FOOT_STYLE = {
+      flex: 'none',
       display: 'flex',
       alignItems: 'center',
       gap: '10px',
@@ -1045,8 +1058,10 @@ window.__ModuleLoader__.load({
       const seen = new Set()
       for (let index = records.length - 1; index >= 0 && tabs.length < 6; index -= 1) {
         const record = records[index]
-        if (typeof record.path !== 'string' || record.path === '' || seen.has(record.path)) continue
-        seen.add(record.path)
+        if (typeof record.path !== 'string' || record.path === '') continue
+        const key = pathKey(record.path)
+        if (seen.has(key)) continue
+        seen.add(key)
         tabs.push(record)
       }
       tabs.reverse()
@@ -1076,7 +1091,7 @@ window.__ModuleLoader__.load({
       })
 
       const tabRow = tabs.length > 1
-        ? h('div', { style: TABS_STYLE }, tabs.map(function (record) {
+        ? h('div', { className: 'lc-tabs', style: TABS_STYLE }, tabs.map(function (record) {
             return h('button', {
               key: record.key,
               type: 'button',
