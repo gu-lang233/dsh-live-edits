@@ -961,6 +961,32 @@ window.__ModuleLoader__.load({
       })
     }
 
+    // The record status only knows about writes; the turn can keep running long
+    // after a write settles (thinking, more tools, more narration). The dock's
+    // standard props carry a session-status hook, but its shape is not part of
+    // the public contract, so read it defensively and treat anything unexpected
+    // as "no opinion" instead of guessing.
+    const BUSY_TURN = new Set(['streaming', 'running', 'thinking', 'generating', 'waiting', 'busy', 'queued'])
+    const IDLE_TURN = new Set(['idle', 'done', 'finished', 'ready', 'stopped', 'settled'])
+
+    function turnPhase(props) {
+      const hook = props !== undefined && props !== null ? props.useSessionStatus : undefined
+      if (typeof hook !== 'function') return undefined
+      let value
+      try {
+        value = hook()
+      } catch (error) {
+        return undefined
+      }
+      if (value === undefined || value === null) return undefined
+      let raw
+      if (typeof value === 'string') raw = value
+      else if (value.status !== undefined) raw = value.status
+      else if (value.state !== undefined) raw = value.state
+      else if (value.phase !== undefined) raw = value.phase
+      return typeof raw === 'string' ? raw.toLowerCase() : undefined
+    }
+
     function DockBody(props) {
       const store = props.store
       const tr = translator(props.t)
@@ -989,6 +1015,8 @@ window.__ModuleLoader__.load({
       const empty = records.length === 0
       const status = empty ? 'idle' : (active !== undefined ? active.status : 'done')
       const streaming = status === 'streaming' || status === 'running'
+      const phase = turnPhase(props)
+      const turnBusy = phase !== undefined && BUSY_TURN.has(phase)
 
       React.useEffect(function () {
         const element = codeRef.current
@@ -1011,7 +1039,7 @@ window.__ModuleLoader__.load({
       const quietAt = React.useRef(-1)
       const quietTimer = React.useRef(null)
       React.useEffect(function () {
-        if (!settings.autoCollapse || streaming) {
+        if (!settings.autoCollapse || streaming || turnBusy) {
           if (quietTimer.current !== null) {
             clearTimeout(quietTimer.current)
             quietTimer.current = null
