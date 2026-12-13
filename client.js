@@ -35,6 +35,11 @@ window.__ModuleLoader__.load({
     const SEED_WINDOW = 600
     const MAX_STORES = 8
     const MUTE_LIMIT = 256
+    const SETTINGS_KEY = 'dsh-live-edits:settings'
+    const AUTOCLOSE_DELAY = 1500
+    const DEFAULT_HEIGHT = 300
+    const MIN_HEIGHT = 150
+    const MAX_HEIGHT = 760
 
     /** Tools whose arguments describe a file being written. */
     const LIVE_TOOLS = new Set(['write', 'edit', 'apply_patch', 'str_replace_editor'])
@@ -58,6 +63,11 @@ window.__ModuleLoader__.load({
         'unfollow': '已暂停跟随',
         'clear': '清除',
         'waiting': '等待参数…',
+        'settings': '设置',
+        'autoExpand': '写入时自动展开',
+        'autoCollapse': '写完后自动收起',
+        'settingsHint': '只影响这个面板，按浏览器记住。',
+        'resize': '拖动调整高度',
       },
       en: {
         'title': 'Live edits',
@@ -76,6 +86,11 @@ window.__ModuleLoader__.load({
         'unfollow': 'paused',
         'clear': 'Clear',
         'waiting': 'waiting for arguments…',
+        'settings': 'Settings',
+        'autoExpand': 'Expand while writing',
+        'autoCollapse': 'Collapse when finished',
+        'settingsHint': 'Panel-only, remembered in this browser.',
+        'resize': 'Drag to resize',
       },
     }
 
@@ -88,6 +103,37 @@ window.__ModuleLoader__.load({
         }
       } catch (error) { /* a missing globals context is not a failure */ }
       return 'zh'
+    }
+
+    // ─── settings ────────────────────────────────────────────────────────
+    const DEFAULT_SETTINGS = { autoExpand: true, autoCollapse: false, height: DEFAULT_HEIGHT }
+
+    function clampHeight(value) {
+      if (typeof value !== 'number' || !isFinite(value)) return DEFAULT_HEIGHT
+      return Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, Math.round(value)))
+    }
+
+    /** Read the panel preferences; a missing or broken store falls back to defaults. */
+    function loadSettings() {
+      try {
+        const raw = window.localStorage.getItem(SETTINGS_KEY)
+        const next = Object.assign({}, DEFAULT_SETTINGS)
+        if (typeof raw !== 'string' || raw === '') return next
+        const parsed = JSON.parse(raw)
+        if (parsed === null || typeof parsed !== 'object') return next
+        if (typeof parsed.autoExpand === 'boolean') next.autoExpand = parsed.autoExpand
+        if (typeof parsed.autoCollapse === 'boolean') next.autoCollapse = parsed.autoCollapse
+        if (typeof parsed.height === 'number') next.height = clampHeight(parsed.height)
+        return next
+      } catch (error) {
+        return Object.assign({}, DEFAULT_SETTINGS)
+      }
+    }
+
+    function saveSettings(settings) {
+      try {
+        window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings))
+      } catch (error) { /* private mode or a stubbed window: keep the in-memory value */ }
     }
 
     /**
@@ -317,6 +363,9 @@ window.__ModuleLoader__.load({
 
     const ROOT_STYLE = {
       boxSizing: 'border-box',
+      position: 'relative',
+      display: 'flex',
+      flexDirection: 'column',
       flex: 'none',
       margin: '0 auto',
       width: '100%',
@@ -374,7 +423,8 @@ window.__ModuleLoader__.load({
     }
 
     const CODE_STYLE = {
-      maxHeight: '260px',
+      flex: '1 1 auto',
+      minHeight: '0',
       overflow: 'auto',
       overscrollBehavior: 'contain',
       borderTop: '1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, .06))',
@@ -434,6 +484,44 @@ window.__ModuleLoader__.load({
       color: 'var(--dsw-alias-label-tertiary, #8a8f98)',
     }
 
+    const SETTINGS_STYLE = {
+      position: 'absolute',
+      top: '30px',
+      left: '0',
+      right: '0',
+      zIndex: '3',
+      display: 'flex',
+      flexDirection: 'column',
+      gap: '6px',
+      padding: '8px 12px 10px',
+      fontSize: '12px',
+      lineHeight: '18px',
+      color: 'var(--dsw-alias-label-secondary, #4b5159)',
+      background: 'var(--dsw-alias-bg-elevated, var(--dsw-specific-menu, #fff))',
+      borderBottom: '1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, .08))',
+      boxShadow: '0 8px 18px -12px rgba(0, 0, 0, .35)',
+      backdropFilter: 'var(--dsw-menu-backdrop-filter, none)',
+    }
+
+    const RESIZE_STYLE = {
+      position: 'absolute',
+      top: '0',
+      left: '0',
+      right: '0',
+      height: '6px',
+      cursor: 'ns-resize',
+      zIndex: '4',
+      touchAction: 'none',
+    }
+
+    const SETTING_ROW_STYLE = {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '8px',
+      cursor: 'pointer',
+      userSelect: 'none',
+    }
+
     const CSS = [
       '.lc-root .lc-chip{flex:none;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;',
       'padding:1px 8px;border:1px solid transparent;border-radius:999px;background:transparent;',
@@ -457,6 +545,17 @@ window.__ModuleLoader__.load({
       'background:var(--dsw-alias-scrollbar-bg-l2,rgba(0,0,0,.16));}',
       '.lc-root .lc-code::-webkit-scrollbar-thumb:hover{',
       'background:var(--dsw-alias-scrollbar-hover-l2,rgba(0,0,0,.3));}',
+      '.lc-root .lc-settings{border-top:1px dashed var(--dsw-alias-border-l1,rgba(0,0,0,.06));}',
+      '.lc-root .lc-switch{flex:none;accent-color:var(--dsw-alias-brand-primary,#4d6bfe);',
+      'margin:0 2px 0 0;width:15px;height:15px;cursor:pointer;}',
+      '.lc-root .lc-setting-hint{font-size:11px;line-height:16px;',
+      'color:var(--dsw-alias-label-tertiary,#8a8f98);}',
+      '.lc-root .lc-resize::after{content:"";position:absolute;left:50%;top:2px;width:32px;height:2px;',
+      'margin-left:-16px;border-radius:999px;background:var(--dsw-alias-border-l3,rgba(0,0,0,.14));',
+      'opacity:0;transition:opacity .12s ease;}',
+      '.lc-root .lc-resize:hover::after{opacity:1;}',
+      '.lc-root .lc-resize:hover{background:linear-gradient(to bottom,',
+      'var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.04)),transparent);}',
     ].join('')
 
     // ─── store ───────────────────────────────────────────────────────────
@@ -852,6 +951,10 @@ window.__ModuleLoader__.load({
       // and opens itself only when a fresh write begins.
       const [collapsed, setCollapsed] = React.useState(true)
       const [follow, setFollow] = React.useState(true)
+      const [settings, setSettings] = React.useState(loadSettings)
+      const [showSettings, setShowSettings] = React.useState(false)
+      // Live height while a drag is in flight; null means "use the stored one".
+      const [liveHeight, setLiveHeight] = React.useState(null)
       const codeRef = React.useRef(null)
 
       const records = snap.records
@@ -865,6 +968,10 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const empty = records.length === 0
+      const status = empty ? 'idle' : (active !== undefined ? active.status : 'done')
+      const streaming = status === 'streaming' || status === 'running'
+
       React.useEffect(function () {
         const element = codeRef.current
         if (element !== null && follow) element.scrollTop = element.scrollHeight
@@ -874,8 +981,20 @@ window.__ModuleLoader__.load({
       // the state they want.
       React.useEffect(function () {
         const count = records.length
-        if (!manual.current && count > seenCount.current && count > 0) setCollapsed(false)
+        const grew = count > seenCount.current && count > 0
+        if (grew && settings.autoExpand && !manual.current) setCollapsed(false)
         seenCount.current = count
+      })
+
+      // Optional: fold the bar back down shortly after the write settled, so a
+      // finished turn leaves the conversation unobstructed again.
+      const prevStatus = React.useRef(status)
+      React.useEffect(function () {
+        const wasBusy = prevStatus.current === 'streaming' || prevStatus.current === 'running'
+        prevStatus.current = status
+        if (!settings.autoCollapse || !wasBusy || streaming) return
+        const id = setTimeout(function () { setCollapsed(true) }, AUTOCLOSE_DELAY)
+        return function () { clearTimeout(id) }
       })
 
       function toggleCollapsed() {
@@ -883,9 +1002,43 @@ window.__ModuleLoader__.load({
         setCollapsed(function (value) { return !value })
       }
 
-      const empty = records.length === 0
-      const status = empty ? 'idle' : (active !== undefined ? active.status : 'done')
-      const streaming = status === 'streaming' || status === 'running'
+      function updateSetting(key, value) {
+        const next = Object.assign({}, settings)
+        next[key] = value
+        setSettings(next)
+        saveSettings(next)
+      }
+
+      /**
+       * Drag the top edge: the panel grows upward with a fixed height, so the
+       * code below never pushes the composer around.
+       */
+      function startResize(event) {
+        if (event === null || event === undefined) return
+        if (typeof event.button === 'number' && event.button !== 0) return
+        if (typeof event.preventDefault === 'function') event.preventDefault()
+        const startY = event.clientY
+        const startHeight = liveHeight !== null ? liveHeight : settings.height
+        let current = startHeight
+
+        function move(inner) {
+          current = clampHeight(startHeight + (startY - inner.clientY))
+          setLiveHeight(current)
+        }
+
+        function up() {
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', up)
+          const next = Object.assign({}, settings, { height: current })
+          setSettings(next)
+          saveSettings(next)
+          setLiveHeight(null)
+        }
+
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', up)
+      }
+
       const built = buildLines(active, streaming ? TAIL_STREAM : TAIL_IDLE)
 
       const tabs = []
@@ -939,8 +1092,15 @@ window.__ModuleLoader__.load({
         className: 'lc-root',
         'data-testid': 'live-code-dock',
         'aria-label': tr('title'),
-        style: ROOT_STYLE,
+        style: collapsed ? ROOT_STYLE : Object.assign({}, ROOT_STYLE, { height: String(liveHeight !== null ? liveHeight : settings.height) + 'px' }),
       },
+        collapsed ? null : h('div', {
+          className: 'lc-resize',
+          style: RESIZE_STYLE,
+          title: tr('resize'),
+          'aria-label': tr('resize'),
+          onPointerDown: startResize,
+        }),
         h('div', { style: HEAD_STYLE },
           h(StatusDot, { color: STATUS_COLOR[status] !== undefined ? STATUS_COLOR[status] : STATUS_COLOR.done }),
           h('button', {
@@ -960,7 +1120,7 @@ window.__ModuleLoader__.load({
                 color: 'var(--dsw-alias-label-primary, #1f2329)',
               },
             }, tr('title')),
-            h('span', { style: MUTED_STYLE }, empty ? tr('status.idle') : statusLabel(active, tr)),
+          h('span', { style: MUTED_STYLE }, empty ? tr('status.idle') : statusLabel(active, tr)),
           ),
           h('span', { style: PATH_STYLE, title: active !== undefined && active.path !== '' ? active.path : '' },
             empty ? '' : (active !== undefined && active.path !== '' ? baseName(active.path) : tr('noPath'))),
@@ -968,11 +1128,43 @@ window.__ModuleLoader__.load({
           empty ? null : h('span', { style: MUTED_STYLE }, tr('count', { n: records.length })),
           h('button', {
             type: 'button',
+            className: 'lc-icon lc-gear',
+            title: tr('settings'),
+            'aria-label': tr('settings'),
+            'aria-pressed': showSettings ? 'true' : 'false',
+            onClick: function () {
+              // The overlay sits inside the panel box, so a folded bar has to
+              // open up first or the clipped overlay would be invisible.
+              if (collapsed) setCollapsed(false)
+              setShowSettings(function (value) { return !value })
+            },
+          }, '\u2699'),
+          h('button', {
+            type: 'button',
             className: 'lc-icon',
             'aria-label': collapsed ? tr('expand') : tr('collapse'),
             onClick: toggleCollapsed,
           }, collapsed ? '\u25B8' : '\u25BE'),
         ),
+        showSettings ? h('div', { className: 'lc-settings', style: SETTINGS_STYLE },
+          h('label', { style: SETTING_ROW_STYLE },
+            h('input', {
+              type: 'checkbox',
+              className: 'lc-switch',
+              checked: settings.autoExpand,
+              onChange: function () { updateSetting('autoExpand', !settings.autoExpand) },
+            }),
+            h('span', null, tr('autoExpand'))),
+          h('label', { style: SETTING_ROW_STYLE },
+            h('input', {
+              type: 'checkbox',
+              className: 'lc-switch',
+              checked: settings.autoCollapse,
+              onChange: function () { updateSetting('autoCollapse', !settings.autoCollapse) },
+            }),
+            h('span', null, tr('autoCollapse'))),
+          h('span', { className: 'lc-setting-hint' }, tr('settingsHint')),
+        ) : null,
         collapsed || empty ? null : tabRow,
         collapsed ? null : (empty
           ? h('div', { style: EMPTY_STYLE }, tr('emptyHint'))
