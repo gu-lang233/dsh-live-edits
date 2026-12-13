@@ -36,7 +36,10 @@ window.__ModuleLoader__.load({
     const MAX_STORES = 8
     const MUTE_LIMIT = 256
     const SETTINGS_KEY = 'dsh-live-edits:settings'
-    const AUTOCLOSE_DELAY = 1500
+    // Quiet window that reads as "the turn is over": the writer stopped pushing
+    // chunks. A tool result alone is not the end — narration and further writes
+    // usually follow it.
+    const AUTOCLOSE_QUIET_MS = 2500
     const DEFAULT_HEIGHT = 300
     const MIN_HEIGHT = 150
     const MAX_HEIGHT = 760
@@ -595,6 +598,7 @@ window.__ModuleLoader__.load({
       let seeding = false
       let activeKey
       let version = 0
+      let updatedAt = 0
 
       function stamp() {
         return Date.now()
@@ -605,7 +609,8 @@ window.__ModuleLoader__.load({
         if (timer !== undefined) { clearTimeout(timer); timer = undefined }
         if (disposed) return
         version += 1
-        snapshot = { version, records: records.slice(), activeKey }
+        updatedAt = Date.now()
+        snapshot = { version, records: records.slice(), activeKey, updatedAt }
         for (const listener of Array.from(listeners)) {
           try { listener() } catch (error) { /* one broken listener must not stall the fold */ }
         }
@@ -855,7 +860,7 @@ window.__ModuleLoader__.load({
       }
 
       function getSnapshot() {
-        if (snapshot === undefined) snapshot = { version: 0, records: [], activeKey: undefined }
+        if (snapshot === undefined) snapshot = { version: 0, records: [], activeKey: undefined, updatedAt: 0 }
         return snapshot
       }
 
@@ -999,15 +1004,28 @@ window.__ModuleLoader__.load({
         seenCount.current = count
       })
 
-      // Optional: fold the bar back down shortly after the write settled, so a
-      // finished turn leaves the conversation unobstructed again.
-      const prevStatus = React.useRef(status)
+      // Optional: fold the bar back down once the turn has gone quiet, so a
+      // finished conversation leaves the composer unobstructed again. The
+      // timer is held in a ref on purpose: a cleanup-based one gets cancelled
+      // by the next render, which is exactly why "finished" never fired.
+      const quietAt = React.useRef(-1)
+      const quietTimer = React.useRef(null)
       React.useEffect(function () {
-        const wasBusy = prevStatus.current === 'streaming' || prevStatus.current === 'running'
-        prevStatus.current = status
-        if (!settings.autoCollapse || !wasBusy || streaming) return
-        const id = setTimeout(function () { setCollapsed(true) }, AUTOCLOSE_DELAY)
-        return function () { clearTimeout(id) }
+        if (!settings.autoCollapse || streaming) {
+          if (quietTimer.current !== null) {
+            clearTimeout(quietTimer.current)
+            quietTimer.current = null
+          }
+          quietAt.current = -1
+          return
+        }
+        if (quietAt.current === snap.updatedAt) return
+        quietAt.current = snap.updatedAt
+        if (quietTimer.current !== null) clearTimeout(quietTimer.current)
+        quietTimer.current = setTimeout(function () {
+          quietTimer.current = null
+          setCollapsed(true)
+        }, AUTOCLOSE_QUIET_MS)
       })
 
       function toggleCollapsed() {
